@@ -63,6 +63,7 @@ export default function AuthScreen({ onSuccess, notice }: { onSuccess: (user: Us
     </header>
     {notice && <p className="notice">{notice}</p>}
     <Feedback error={action.error} />
+    {register&&action.error&&<a className="text-button" href="#auth/verify/resend">Resend verification email</a>}
     {register && <fieldset className="registration-choice" disabled={action.busy}>
       <legend>I’m here as a</legend>
       <label className={'registration-card ' + (accountType === 'buyer' ? 'selected' : '')}>

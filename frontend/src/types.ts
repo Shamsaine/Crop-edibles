@@ -40,4 +40,4 @@ export interface SupportTicket {
  events:{id:string;actorId:string|null;actorName:string;actorRole:string|null;action:string;note:string;createdAt:string}[];
 }
 export type Dispute = SupportTicket;
-export interface ShopConfig { googleClientId: string; currency: string; deliveryFeeMinor: number; urgentDeliveryFeeMinor: number; payments: { cod: boolean; flutterwave: boolean } }
+export interface ShopConfig { googleClientId: string; currency: string; deliveryFeeMinor: number; urgentDeliveryFeeMinor: number; paymentExpiryMinutes: number; payments: { cod: boolean; flutterwave: boolean } }

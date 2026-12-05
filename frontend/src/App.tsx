@@ -5,7 +5,7 @@ import { api, mutate, useAction, useResource } from './api';
 import type { Cart as CartData, Order, Product, User } from './types';
 import AuthScreen, { AuthLayout } from './components/AuthScreen';
 import PasswordRecovery from './components/PasswordRecovery';
-import EmailVerification, { EmailVerificationBanner, EmailVerificationPending } from './components/EmailVerification';
+import EmailVerification, { EmailVerificationPending } from './components/EmailVerification';
 import SiteFooter from './components/SiteFooter';
 import { siteContent } from './siteContent';
 import { ProductDetail, ProductGrid } from './components/Catalog';
@@ -143,7 +143,6 @@ export default function App() {
       {routeRoot!=="admin"&&<div className="refresh-row"><button className="text-button" onClick={refresh} aria-label="Refresh account and marketplace"><RefreshCw size={14} />Refresh</button></div>}
       <Feedback error={sessionError || action.error || cart.error || wishlist.error} success={action.success} />
       {sessionLoading ? <Loading /> : sessionError && !user ? connectionError : <>
-        {user && !user.emailVerified && <EmailVerificationBanner email={user.email} />}
         {paymentReference && (user ? <PaymentReturn reference={paymentReference} onChange={refresh} onDone={finishPayment} /> : <p className="notice">Sign in to the account you used at checkout to verify your payment.</p>)}
         {page.startsWith('product/') ? <ProductDetail key={page} id={page.slice('product/'.length)} revision={revision} {...shopping} />
           : (page === 'pantry' || page.startsWith('pantry?')) ? <Pantry query={page.includes('?') ? page.slice(page.indexOf('?') + 1) : ''} revision={revision} {...shopping} />
