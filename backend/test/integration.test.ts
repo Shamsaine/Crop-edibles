@@ -298,6 +298,28 @@ test('database-backed marketplace and payment lifecycle',{timeout:120000},async 
   assert.equal((await request('POST',`/orders/${recovered.body.order.id}/payment`,{},accounts.buyer)).status,502,'Live keys must not redirect to sandbox');
   config.flutterwaveSecretKey='FLWSECK_TEST-local-integration-only';
   assert.equal((await request('POST',`/orders/${recovered.body.order.id}/payment`,{},accounts.buyer)).status,200,'Test keys accept the actual sandbox checkout domain');
+  // Abandoned online checkouts expire: the link is closed, Flutterwave is checked, then stock is released.
+  const { reconcilePayments }=await import('../src/payments.js');
+  const stockBeforeExpiry=(await pool.query('SELECT stock FROM products WHERE id=$1',[product1.id])).rows[0].stock;
+  await pool.query('UPDATE products SET stock=20 WHERE id=$1',[product1.id]);
+  const placeOnline=async()=>{await request('PUT',`/cart/${product1.id}`,{quantity:1},accounts.buyer);const placed=await request('POST','/orders',{addressId:address1.id,paymentMethod:'flutterwave',idempotencyKey:randomUUID()},accounts.buyer);assert.equal(placed.status,201,JSON.stringify(placed.body));return placed.body.order;};
+  const backdate=(orderId:string)=>pool.query(`UPDATE payments SET created_at=now()-interval '2 hours',checked_at=NULL WHERE order_id=$1`,[orderId]);
+  const stockNow=async()=>(await pool.query('SELECT stock FROM products WHERE id=$1',[product1.id])).rows[0].stock;
+  const neverPaid=await placeOnline();providerTransactions.delete(neverPaid.paymentReference);
+  const paidLate=await placeOnline();providerTransactions.get(paidLate.paymentReference)!.status='successful';
+  const transferring=await placeOnline();
+  assert.equal(await stockNow(),17);
+  for(const order of [neverPaid,paidLate,transferring])await backdate(order.id);
+  assert.equal((await request('POST',`/orders/${neverPaid.id}/payment`,{},accounts.buyer)).status,409,'Expired checkouts cannot be reopened');
+  await reconcilePayments();
+  const expiredOrder=(await request('GET',`/orders/${neverPaid.id}`,undefined,accounts.buyer)).body.order;
+  assert.equal(expiredOrder.status,'Cancelled');assert.equal(expiredOrder.paymentStatus,'Cancelled');assert.equal(expiredOrder.items[0].status,'Cancelled');
+  assert.equal((await pool.query('SELECT authorization_url FROM payments WHERE order_id=$1',[neverPaid.id])).rows[0].authorization_url,null);
+  assert.equal((await request('GET',`/orders/${paidLate.id}`,undefined,accounts.buyer)).body.order.paymentStatus,'Paid','A payment found during expiry is honoured');
+  assert.equal((await request('GET',`/orders/${transferring.id}`,undefined,accounts.buyer)).body.order.status,'Awaiting Payment','A transfer still in progress is not expired');
+  assert.equal(await stockNow(),18,'Only the abandoned order released its stock');
+  await reconcilePayments();assert.equal(await stockNow(),18,'Expiry never restocks twice');
+  await pool.query('UPDATE products SET stock=$2 WHERE id=$1',[product1.id,stockBeforeExpiry]);
   // Cancellation at every stage must preserve stock and captured-payment history.
   const priorStock=(await pool.query('SELECT stock FROM products WHERE id=$1',[product1.id])).rows[0].stock;
   const cancellationOrders:string[]=[];

@@ -3,9 +3,22 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
+// Hosting platforms such as Render put one reverse proxy in front of the app; trust it so
+// req.ip is the visitor's address. Locally nothing is trusted, so X-Forwarded-For cannot be spoofed.
+function trustProxy(): number | string | false {
+  const value = (process.env.TRUST_PROXY || '').trim();
+  if (!value) return process.env.NODE_ENV === 'production' ? 1 : false;
+  if (value === 'false') return false;
+  return /^\d+$/.test(value) ? Number(value) : value;
+}
+const expiry = Number(process.env.PAYMENT_EXPIRY_MINUTES || 60);
+if (!Number.isInteger(expiry) || expiry < 15 || expiry > 10080) throw new Error('PAYMENT_EXPIRY_MINUTES must be a whole number from 15 to 10080.');
 export const config = {
   port: Number(process.env.PORT || 4000),
   appUrl: (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, ''),
+  trustProxy: trustProxy(),
+  // Unpaid online orders release their reserved stock after this long.
+  paymentExpiryMinutes: expiry,
   urgentDeliveryFeeMinor: 50000,
   secureCookie: process.env.NODE_ENV === 'production' || process.env.SESSION_COOKIE_SECURE === 'true',
   flutterwavePublicKey: (process.env.PUBLIC_KEY || '').trim(),
