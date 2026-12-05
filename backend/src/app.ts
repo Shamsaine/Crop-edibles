@@ -21,6 +21,8 @@ import { initializePayment, changePaymentMethod, verifyPayment, verifyWebhookPay
 
 export const app=express();
 app.disable('x-powered-by');
+// Behind a hosting proxy, use the visitor's address (req.ip) for sign-in rate limits.
+if(config.trustProxy!==false)app.set('trust proxy',config.trustProxy);
 app.use((_req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');next();});
 app.post('/api/payments/webhook',express.raw({type:'application/json',limit:'256kb'}),route(async(req,res)=>{
  if(!config.flutterwaveWebhookSecret)throw new HttpError(503,'Flutterwave webhook authentication is not configured.');
@@ -48,7 +50,7 @@ app.use('/api',(req,_res,next)=>{
  next();
 });
 app.get('/api/health',route(async(_req,res)=>{await pool.query('SELECT 1');res.json({status:'ok'});}));
-app.get('/api/config',(_req,res)=>res.json({currency:'NGN',deliveryFeeMinor:0,urgentDeliveryFeeMinor:config.urgentDeliveryFeeMinor,payments:{cod:true,flutterwave:!!config.flutterwaveSecretKey},googleClientId:config.googleClientId}));
+app.get('/api/config',(_req,res)=>res.json({currency:'NGN',deliveryFeeMinor:0,urgentDeliveryFeeMinor:config.urgentDeliveryFeeMinor,paymentExpiryMinutes:config.paymentExpiryMinutes,payments:{cod:true,flutterwave:!!config.flutterwaveSecretKey},googleClientId:config.googleClientId}));
 app.use('/api',sessionMiddleware);
 app.use('/api',imagesRouter);
 app.use('/api',passwordRecoveryRouter);
@@ -59,12 +61,17 @@ app.post('/api/auth/register',authLimit,route(async(req,res)=>{
  if(body.accountType==='seller'&&!body.business)throw new HttpError(400,'Complete your business information to register as a vendor.');
  if(body.accountType==='buyer'&&body.business)throw new HttpError(400,'Buyer registration does not require business information. Apply for a store from your profile later.');
  if(!config.smtpHost||!config.smtpUser||!config.smtpPassword||!config.emailFrom)throw new HttpError(503,'Email verification is temporarily unavailable. Please try again later.');
+ const existing=await pool.query('SELECT email_verified_at FROM users WHERE email=$1',[body.email]);
+ if(existing.rows[0])throw new HttpError(409,existing.rows[0].email_verified_at?'An account already uses this email. Sign in, or use "Forgot your password?" to reset it.':'An account with this email is waiting for email verification. Use "Resend verification email" to get a new link, then sign in.');
  const oldToken=cookieToken(req);if(oldToken)await pool.query('DELETE FROM sessions WHERE token_hash=$1',[tokenHash(oldToken)]);
  const user=await transaction(async db=>{
   const {rows}=await db.query('INSERT INTO users(id,email,name,phone,password_hash,account_type,email_verified_at) VALUES($1,$2,$3,$4,$5,$6,NULL) RETURNING *',[randomUUID(),body.email,body.name,body.phone||'',await hashPassword(body.password),body.accountType]);
   if(body.business)await submitStoreApplication(db,rows[0].id,body.business);
   return userJSON(rows[0]);
- });clearSession(res);await issueVerification(user.id,user.email);res.status(201).json({user,verificationRequired:true});
+ });clearSession(res);
+ try{await issueVerification(user.id,user.email);}
+ catch(error){if(error instanceof HttpError&&error.status===503)throw new HttpError(503,'Your account was created, but the verification email could not be sent. Use "Resend verification email" to try again.');throw error;}
+ res.status(201).json({user,verificationRequired:true});
 }));
 app.post('/api/auth/login',authLimit,route(async(req,res)=>{
  const body=z.object({email:emailSchema,password:z.string().max(128)}).strict().parse(req.body);

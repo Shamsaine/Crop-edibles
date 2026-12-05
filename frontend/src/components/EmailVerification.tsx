@@ -2,16 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { mutate, useAction } from '../api';
 import { Feedback } from './UI';
 
-export function EmailVerificationBanner({ email }: { email: string }) {
-  const action = useAction();
-  const resend = () => void action.run(() => mutate('/auth/resend-verification', 'POST', { email }), 'A new verification link has been sent.');
-  return <div className="notice" role="status">
-    <strong>Verify your email address.</strong> Check your inbox for the verification link.
-    <button className="text-button" disabled={action.busy} onClick={resend}>{action.busy ? 'Sending…' : 'Resend email'}</button>
-    <Feedback error={action.error} success={action.success} />
-  </div>;
-}
-
 export function EmailVerificationPending({ email: initialEmail, onBack, storePhotosPending = false }: { email?: string; onBack: () => void; storePhotosPending?: boolean }) {
   const action = useAction();
   const [email, setEmail] = useState(initialEmail || '');
